@@ -22,6 +22,15 @@ function App() {
   const [genres, setGenres] = useState([])
   const [genreError, setGenreError] = useState('')
   const [movies, setMovies] = useState([])
+  const [favorites, setFavorites] = useState(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem('movie-favorites') || '[]')
+      return Array.isArray(saved) ? saved : []
+    } catch {
+      return []
+    }
+  })
+  const [viewMode, setViewMode] = useState('all')
   const [selectedMovie, setSelectedMovie] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -36,6 +45,21 @@ function App() {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 400)
     return () => window.clearTimeout(timer)
   }, [query])
+
+  useEffect(() => {
+    window.localStorage.setItem('movie-favorites', JSON.stringify(favorites))
+  }, [favorites])
+
+  const favoriteIds = useMemo(() => new Set(favorites.map((movie) => movie.id)), [favorites])
+
+  const toggleFavorite = useCallback((movie) => {
+    setFavorites((current) => {
+      if (current.some((favorite) => favorite.id === movie.id)) {
+        return current.filter((favorite) => favorite.id !== movie.id)
+      }
+      return [movie, ...current]
+    })
+  }, [])
 
   useEffect(() => {
     const abortController = new AbortController()
@@ -89,13 +113,16 @@ function App() {
   }, [fetchPage])
 
   const visibleMovies = useMemo(() => {
-    let result = movies.filter((movie) => {
+    const sourceMovies = viewMode === 'favorites' ? favorites : movies
+    let result = sourceMovies.filter((movie) => {
       const matchesGenres = filters.genres.length === 0
         || filters.genres.every((genreId) => movie.genre_ids?.includes(genreId))
       const matchesYear = !filters.year
         || movie.release_date?.startsWith(filters.year)
       const matchesRating = Number(movie.vote_average) >= Number(filters.rating)
-      return matchesGenres && matchesYear && matchesRating
+      const matchesQuery = !debouncedQuery
+        || movie.title?.toLowerCase().includes(debouncedQuery.toLowerCase())
+      return matchesGenres && matchesYear && matchesRating && matchesQuery
     })
 
     if (debouncedQuery) {
@@ -109,7 +136,7 @@ function App() {
     }
 
     return result
-  }, [movies, filters, debouncedQuery])
+  }, [movies, favorites, viewMode, filters, debouncedQuery])
 
   const handleLoadMore = () => {
     setLoadingMore(true)
@@ -157,7 +184,15 @@ function App() {
     <div className="app-shell">
       <main>
         <section className="search-section" aria-label="Поиск фильмов">
-          <SearchBar value={query} onChange={updateQuery} />
+          <div className="catalog-toolbar">
+            <SearchBar value={query} onChange={updateQuery} />
+            <div className="view-switcher" aria-label="Режим каталога">
+              <button type="button" className={viewMode === 'all' ? 'is-active' : ''} onClick={() => setViewMode('all')}>Все фильмы</button>
+              <button type="button" className={viewMode === 'favorites' ? 'is-active' : ''} onClick={() => setViewMode('favorites')}>
+                Избранное <span className="favorite-count">{favorites.length}</span>
+              </button>
+            </div>
+          </div>
         </section>
 
         <section className="filters-panel" aria-label="Фильтры фильмов">
@@ -180,27 +215,30 @@ function App() {
             <div className="chart-legend"><span className="legend-dot" /> рейтинг IMDb</div>
           </div>
           <Suspense fallback={<div className="chart-card chart-placeholder">Загружаем визуализацию…</div>}>
-            <MovieChart movies={visibleMovies} loading={loading} onSelect={setSelectedMovie} />
+            <MovieChart movies={visibleMovies} loading={viewMode === 'all' ? loading : false} onSelect={setSelectedMovie} />
           </Suspense>
         </section>
 
         <section className="results-section">
           <div className="section-heading results-heading">
             <div>
-              <span className="section-kicker">ВЫБРАНО ДЛЯ ВАС</span>
-              <h2>Фильмы <span className="result-count">{loading ? '…' : visibleMovies.length}</span></h2>
+              <span className="section-kicker">{viewMode === 'favorites' ? 'ВАША ПОДБОРКА' : 'ВЫБРАНО ДЛЯ ВАС'}</span>
+              <h2>{viewMode === 'favorites' ? 'Избранное' : 'Фильмы'} <span className="result-count">{loading && viewMode === 'all' ? '…' : visibleMovies.length}</span></h2>
             </div>
             <span className="results-caption">Рейтинги IMDb · Cinemeta API</span>
           </div>
           <MovieGrid
             movies={visibleMovies}
-            loading={loading}
-            error={error}
+            loading={viewMode === 'all' ? loading : false}
+            error={viewMode === 'all' ? error : ''}
             onSelect={setSelectedMovie}
             onRetry={retrySearch}
+            favoriteIds={favoriteIds}
+            onToggleFavorite={toggleFavorite}
+            emptyFavorites={viewMode === 'favorites'}
           />
           {!loading && !error && metadataWarning && <p className="api-warning" role="status">{metadataWarning}</p>}
-          {!loading && !error && page < totalPages && (
+          {viewMode === 'all' && !loading && !error && page < totalPages && (
             <button type="button" className="load-more" onClick={handleLoadMore} disabled={loadingMore}>
               {loadingMore ? 'Загружаем…' : 'Показать ещё фильмы'} <span aria-hidden="true">↓</span>
             </button>
@@ -208,7 +246,15 @@ function App() {
         </section>
       </main>
 
-      {selectedMovie && <MovieModal movie={selectedMovie} genres={genres} onClose={() => setSelectedMovie(null)} />}
+      {selectedMovie && (
+        <MovieModal
+          movie={selectedMovie}
+          genres={genres}
+          isFavorite={favoriteIds.has(selectedMovie.id)}
+          onToggleFavorite={toggleFavorite}
+          onClose={() => setSelectedMovie(null)}
+        />
+      )}
     </div>
   )
 }

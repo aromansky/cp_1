@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchMovieDetails } from '../services/cinemeta'
 
-function MovieModal({ movie, genres, onClose }) {
+function MovieModal({ movie, genres, isFavorite, onToggleFavorite, onClose }) {
   const [details, setDetails] = useState(movie)
   const [detailsLoading, setDetailsLoading] = useState(!movie.detailsLoaded)
   const [detailsError, setDetailsError] = useState('')
@@ -61,9 +61,20 @@ function MovieModal({ movie, genres, onClose }) {
             {details.genre_ids?.length > 0 && <div className="modal-genres">{details.genre_ids.slice(0, 4).map((id) => <span key={id}>{genres.find((genre) => genre.id === id)?.name || id}</span>)}</div>}
             {details.director?.length > 0 && <p className="modal-credit"><strong>Режиссёр</strong> {details.director.join(', ')}</p>}
             {details.cast?.length > 0 && <p className="modal-credit"><strong>В ролях</strong> {details.cast.slice(0, 5).join(', ')}</p>}
-            <a className="external-link" href={`https://www.imdb.com/title/${encodeURIComponent(details.id)}/`} target="_blank" rel="noreferrer">
-              Открыть на IMDb <span aria-hidden="true">↗</span>
-            </a>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className={`modal-favorite ${isFavorite ? 'is-favorite' : ''}`}
+                onClick={() => onToggleFavorite(details)}
+                aria-pressed={isFavorite}
+              >
+                <span aria-hidden="true">{isFavorite ? '★' : '☆'}</span>
+                {isFavorite ? 'В избранном' : 'В избранное'}
+              </button>
+              <a className="external-link" href={`https://www.imdb.com/title/${encodeURIComponent(details.id)}/`} target="_blank" rel="noreferrer">
+                Открыть на IMDb <span aria-hidden="true">↗</span>
+              </a>
+            </div>
           </div>
         </div>
       </section>
